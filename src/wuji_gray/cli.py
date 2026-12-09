@@ -474,8 +474,8 @@ class GrayRelease:
         self.write_gray_json(self.repo_root)
         self.commit_and_push()
         self.publish_release()
-        self.prune_old_releases()
         self.verify_release()
+        self.prune_old_releases()
         self.report_visibility()
         self.report_next_steps()
         return 0
