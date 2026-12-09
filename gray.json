@@ -1,28 +1,33 @@
 {
   "source_repo": "wuji-technology/wuji-cli",
-  "source_version": "2026.11.9",
-  "version": "2077.11.9",
-  "generated_at": "2026-11-19T08:57:17Z",
+  "source_version": "2026.12.7",
+  "version": "2077.12.7",
+  "generated_at": "2026-12-09T10:03:19Z",
   "assets": [
     {
-      "name": "wuji_2077.11.9_aarch64-apple-darwin.tar.gz",
-      "size": 30690771,
-      "sha256": "a9592a0b3148b0546847358949b0fd3ddac19fc537010824a21c3ebb568be98e"
+      "name": "wuji_2077.12.7_aarch64-apple-darwin.tar.gz",
+      "size": 21871093,
+      "sha256": "cbf6c7c91da540933730663a3c08cd79320ec856f0573a18cca38d85a6d822d4"
     },
     {
-      "name": "wuji_2077.11.9_aarch64-unknown-linux-gnu.tar.gz",
-      "size": 30464058,
-      "sha256": "71095e47f09f6987cdd73c69809e037ce0b5838f60558c3d3e58c37668d48f55"
+      "name": "wuji_2077.12.7_aarch64-unknown-linux-gnu.tar.gz",
+      "size": 21531683,
+      "sha256": "a6bb733ad7b09918c20935e0edd6754ebb8bc07e1cd5f492eb23c79ffb068319"
     },
     {
-      "name": "wuji_2077.11.9_x86_64-pc-windows-gnullvm.zip",
-      "size": 29066896,
-      "sha256": "29225aa6eda53c71933dd665e1a769e5898a18a75c6c5bb5e3711bfcd11e7cf3"
+      "name": "wuji_2077.12.7_rerun-web-viewer-0.36.0.zip",
+      "size": 13739229,
+      "sha256": "723674ed562efc7459409af0d3142b47a92db0af278f4b5f512a90e26a7afedf"
     },
     {
-      "name": "wuji_2077.11.9_x86_64-unknown-linux-gnu.tar.gz",
-      "size": 30761049,
-      "sha256": "f7d85cf8f050473ef34b20c6d5db326ed24da29e86634644560cf9e8366caf28"
+      "name": "wuji_2077.12.7_x86_64-pc-windows-gnullvm.zip",
+      "size": 19453390,
+      "sha256": "b6c0e3e31e172c1deb02ed26cd678104c245ef8703c57a61fb26584071202664"
+    },
+    {
+      "name": "wuji_2077.12.7_x86_64-unknown-linux-gnu.tar.gz",
+      "size": 21691825,
+      "sha256": "ffb0d177faa2f0f2f5fdc95922e6f2c5054104e2dac48c8d7c185d4ef26e8a41"
     }
   ]
 }
