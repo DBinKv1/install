@@ -1,13 +1,17 @@
-"""版本推导、版本串补丁与归档结构的单元测试。"""
+"""版本推导、版本串补丁、归档结构与校验清单的单元测试。"""
 
 import io
+import json
+import subprocess
 import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
 
+from wuji_gray import cli
 from wuji_gray.assets import GrayError, archive_member, derive_target, patch_bytes, repack, unpack, version_key
+from wuji_gray.cli import GrayRelease
 
 
 def test_year_is_replaced_by_default() -> None:
@@ -89,3 +93,41 @@ def test_unpack_rejects_extra_members(tmp_path: Path) -> None:
             tar.addfile(info, io.BytesIO(b"x"))
     with pytest.raises(GrayError, match="要求必须只有 1 个"):
         unpack(archive, "wuji", tmp_path / "bin")
+
+
+def _gray(tmp_path: Path):
+    """只装配校验清单所需的字段，避免构造时探测 git 仓库。"""
+    gray = object.__new__(GrayRelease)
+    gray.work_dir = tmp_path
+    gray.manifest = [
+        {"name": "wuji_2077.9.1_x86_64-unknown-linux-gnu.tar.gz", "sha256": "b" * 64},
+        {"name": "wuji_2077.9.1_aarch64-apple-darwin.tar.gz", "sha256": "a" * 64},
+    ]
+    return gray
+
+
+def test_checksums_are_sorted_gnu_format_without_self(tmp_path: Path) -> None:
+    path = _gray(tmp_path).write_checksums()
+    assert path.read_text(encoding="ascii") == (
+        f"{'a' * 64}  wuji_2077.9.1_aarch64-apple-darwin.tar.gz\n"
+        f"{'b' * 64}  wuji_2077.9.1_x86_64-unknown-linux-gnu.tar.gz\n"
+    )
+    assert "SHA256SUMS" not in path.read_text(encoding="ascii")
+
+
+def test_checksum_asset_is_not_treated_as_an_upstream_archive(monkeypatch: pytest.MonkeyPatch) -> None:
+    payload = json.dumps(
+        {
+            "tag_name": "v2026.12.7",
+            "assets": [
+                {"name": "wuji_2026.12.7_x86_64-unknown-linux-gnu.tar.gz"},
+                {"name": "SHA256SUMS"},
+            ],
+        }
+    )
+    monkeypatch.setattr(cli, "run_cmd", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, payload, ""))
+    gray = object.__new__(GrayRelease)
+    gray.upstream = "wuji-technology/wuji-cli"
+    gray.explicit_version = None
+    gray.resolve_versions()
+    assert [asset["name"] for asset in gray.assets] == ["wuji_2026.12.7_x86_64-unknown-linux-gnu.tar.gz"]

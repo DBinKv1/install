@@ -92,7 +92,7 @@ class GrayRelease:
             die("上游 latest release 处于 draft 或 prerelease 状态")
         self.real = meta["tag_name"].removeprefix("v")
         self.target = derive_target(self.real, self.explicit_version)
-        self.assets = meta.get("assets") or []
+        self.assets = [asset for asset in (meta.get("assets") or []) if asset["name"] != "SHA256SUMS"]
         logger.info("上游版本 {} -> 目标版本 {}", self.real, self.target)
 
     @property
@@ -198,20 +198,40 @@ class GrayRelease:
     def patch_all_assets(self, src_dir: Path) -> None:
         dst_dir = self.work_dir / "dist"
         dst_dir.mkdir(parents=True, exist_ok=True)
-        archives = sorted(path for path in src_dir.iterdir() if path.is_file())
+        archives = sorted(src_dir / asset["name"] for asset in self.assets)
         logger.info("开始处理 {} 个资产", len(archives))
         for index, archive in enumerate(archives, 1):
             self._patch_one(archive, dst_dir, index, len(archives))
         logger.info("资产解包、补丁、重签与重新打包完成")
 
     def _patch_one(self, archive: Path, dst_dir: Path, index: int, total: int) -> None:
-        member = archive_member(archive)
-        if self.real not in archive.name:
-            die(f"资产名未包含上游版本号 {self.real}: {archive.name}")
-        out_path = dst_dir / archive.name.replace(self.real, self.target)
+        prefix = f"wuji_{self.real}_"
+        if not archive.name.startswith(prefix):
+            die(f"资产名没有上游版本前缀 {prefix}: {archive.name}")
+        out_path = dst_dir / f"wuji_{self.target}_{archive.name.removeprefix(prefix)}"
         label = f"[{index}/{total}] {archive.name}"
         started = time.perf_counter()
 
+        # Viewer 是独立的资源归档，无需像 CLI 一样解包替换版本串。
+        if archive.name.startswith(f"{prefix}rerun-web-viewer-"):
+            shutil.copyfile(archive, out_path)
+        else:
+            self._patch_cli_archive(archive, out_path, label)
+
+        logger.info(
+            "{} 打包完成 {} 字节，用时 {:.1f}s", label, out_path.stat().st_size, time.perf_counter() - started
+        )
+        self.manifest.append(
+            {
+                "source": archive.name,
+                "name": out_path.name,
+                "sha256": sha256_file(out_path),
+                "size": out_path.stat().st_size,
+            }
+        )
+
+    def _patch_cli_archive(self, archive: Path, out_path: Path, label: str) -> None:
+        member = archive_member(archive)
         with tempfile.TemporaryDirectory(prefix="wuji-gray-") as tmp:
             binary = Path(tmp) / member
             logger.info("{} 解包到 {}", label, tmp)
@@ -231,19 +251,6 @@ class GrayRelease:
                 logger.info("{} 自报版本校验通过", label)
             logger.info("{} 重新打包", label)
             repack(out_path, member, binary)
-
-        logger.info(
-            "{} 打包完成 {} 字节，用时 {:.1f}s", label, out_path.stat().st_size, time.perf_counter() - started
-        )
-
-        self.manifest.append(
-            {
-                "source": archive.name,
-                "name": out_path.name,
-                "sha256": sha256_file(out_path),
-                "size": out_path.stat().st_size,
-            }
-        )
 
     def mirror_upstream(self, root: Path) -> None:
         upstream_dir = self.work_dir / "upstream"
@@ -356,6 +363,7 @@ class GrayRelease:
         )
         dist = self.work_dir / "dist"
         assets = [str(dist / item["name"]) for item in self.manifest]
+        assets.append(str(self.write_checksums()))
         run_cmd(
             [
                 "gh",
@@ -384,17 +392,40 @@ class GrayRelease:
                 run_cmd(["gh", "release", "delete", tag, "-R", self.fixture, "--yes", "--cleanup-tag"])
                 logger.info("已删除旧 Release 与 Tag: {}", tag)
 
+    def write_checksums(self) -> Path:
+        path = self.work_dir / "SHA256SUMS"
+        ordered = sorted(self.manifest, key=lambda item: item["name"])
+        path.write_bytes("".join(f"{item['sha256']}  {item['name']}\n" for item in ordered).encode("ascii"))
+        return path
+
     def verify_release(self) -> None:
         expected = f"v{self.target}"
         latest = run_cmd(["gh", "api", f"repos/{self.fixture}/releases/latest", "--jq", ".tag_name"]).stdout.strip()
         if latest != expected:
             die(f"latest 校验失败: 期望 {expected}，实际 {latest}")
-        remote = run_cmd(
-            ["gh", "release", "view", expected, "-R", self.fixture, "--json", "assets", "--jq", ".assets | length"]
-        ).stdout.strip()
-        if int(remote) != len(self.manifest):
-            die(f"资产数量不一致: 远程 {remote} 个，本地 {len(self.manifest)} 个")
-        logger.info("校验通过：latest={}，远端 {} 个资产", expected, remote)
+        remote = json.loads(run_cmd(
+            ["gh", "release", "view", expected, "-R", self.fixture, "--json", "assets"]
+        ).stdout)["assets"]
+        expected_names = {item["name"] for item in self.manifest} | {"SHA256SUMS"}
+        if {asset["name"] for asset in remote} != expected_names:
+            die(f"远端 {expected} 的资产名称与本地清单不一致")
+        checksum = self.work_dir / "published-SHA256SUMS"
+        run_cmd(["gh", "release", "download", expected, "-R", self.fixture,
+                 "--pattern", "SHA256SUMS", "--output", str(checksum), "--clobber"])
+        if checksum.read_bytes() != self.write_checksums().read_bytes():
+            die(f"远端 {expected} 的 SHA256SUMS 与本地清单不一致")
+        # 清单一致不代表附件完好：逐个下载并比对补丁后的摘要。
+        remote_dir = self.work_dir / "published-assets"
+        shutil.rmtree(remote_dir, ignore_errors=True)
+        remote_dir.mkdir(parents=True)
+        for item in self.manifest:
+            path = remote_dir / item["name"]
+            run_cmd(["gh", "release", "download", expected, "-R", self.fixture,
+                     "--pattern", item["name"], "--output", str(path), "--clobber"])
+            actual = sha256_file(path)
+            if actual != item["sha256"]:
+                die(f"{item['name']} 下载后校验失败：期望 {item['sha256']}，实际 {actual}")
+        logger.info("校验通过：latest={}，远端 {} 个资产，摘要全部一致", expected, len(remote))
 
     def preview(self) -> None:
         preview_dir = self.work_dir / "repo-preview"
@@ -409,6 +440,7 @@ class GrayRelease:
 
         self.mirror_upstream(preview_dir)
         self.write_gray_json(preview_dir)
+        self.write_checksums()
         logger.info("[dry-run] 演练完成，预览目录 {}", preview_dir)
         logger.info("[dry-run] 将创建 Release v{}，并删除其余全部历史版本", self.target)
         for item in self.manifest:
