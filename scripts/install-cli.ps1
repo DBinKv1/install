@@ -42,15 +42,22 @@ function Prompt-YesNo([string]$Prompt) {
 
 function Install-Skills([string]$Repo, [string]$Version) {
     $scriptUrl = "https://raw.githubusercontent.com/$Repo/main/scripts/install-skills.ps1"
+    $skillsScript = Join-Path ([IO.Path]::GetTempPath()) ("wuji-skills-" + [Guid]::NewGuid().ToString("N") + ".ps1")
     try {
         $params = @{"Repo" = $Repo}
         if ($Version) { $params["Version"] = $Version }
-        # 取回的文本可能带 UTF-8 BOM（install-skills.ps1 首行就带 BOM），Windows PowerShell 5.1
-        # 的 scriptblock 解析器会把它当成非法字符，先剥掉。
-        $body = ([string](Invoke-RestMethod $scriptUrl)).TrimStart([char]0xFEFF)
-        & ([scriptblock]::Create($body)) @params
+        # 脚本是下载文件，不交给 Windows PowerShell 5.1 的网页解析器处理。
+        Invoke-WebRequest -UseBasicParsing -Uri $scriptUrl -OutFile $skillsScript -ErrorAction Stop
+        if ((Get-Item -LiteralPath $skillsScript).Length -eq 0) {
+            throw 'Downloaded Skills installer is empty.'
+        }
+        # 与公开安装入口一样按命令执行，不要求系统允许执行 .ps1 文件。
+        $source = [IO.File]::ReadAllText($skillsScript, [Text.Encoding]::UTF8)
+        & ([scriptblock]::Create($source)) @params
     } catch {
         Write-Warn "Skills installation failed, skipping: $_"
+    } finally {
+        Remove-Item -LiteralPath $skillsScript -Force -ErrorAction SilentlyContinue
     }
 }
 

@@ -45,7 +45,7 @@ install_skills() {
 
     [ -s "$_tmpfile" ] || { warn "skills download empty, skipping"; rm -f "$_tmpfile"; return; }
 
-    sh "$_tmpfile" || warn "skills installation failed, skipping"
+    GITHUB_REPO="$GITHUB_REPO" VERSION="$VERSION" sh "$_tmpfile" || warn "skills installation failed, skipping"
     rm -f "$_tmpfile"
 }
 
@@ -203,12 +203,6 @@ main() {
         VERSION="${entry%% *}"
         EXPECTED_HASH="${entry#* }"
     fi
-    # skills 这步以子进程方式运行 install-skills.sh：把解析出的版本 export 出去，
-    # 让 skills 从对应的 release tag 安装，而不是公开仓的默认分支。
-    # export 必须留在 WUJI_SKIP_CLI 分支之外——否则只装 skills 的那次运行会装到
-    # 未 pin 的内容，用户传的 VERSION=x.y.z 也会被忽略。
-    export VERSION
-
     if [ "${WUJI_SKIP_CLI:-}" != "1" ]; then
         ASSET="${BINARY_NAME}_${VERSION}_${TARGET}.tar.gz"
         URL="https://github.com/${GITHUB_REPO}/releases/download/v${VERSION}/${ASSET}"
